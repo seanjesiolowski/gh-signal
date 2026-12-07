@@ -1,8 +1,6 @@
 # GH Signal
 
-A real-time data pipeline that ingests public GitHub events, processes them, and exposes analytics via an API
-
-*Signals recent language activity observed across public Github repos*
+Polls GitHub's public events every five minutes, enriches repos with language and topic data, and serves rolling analytics through a FastAPI backend
 
 ## Overview
 
