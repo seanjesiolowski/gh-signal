@@ -9,8 +9,8 @@ return, see the [README](../README.md); for domain terms, see [CONTEXT.md](../CO
 
 Prerequisite: Docker Desktop (or Docker Engine + Compose v2).
 
-First copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` (compose fails
-fast if it's unset). Then, from the project root:
+First copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` (if it's unset,
+compose only warns, then the `postgres` container fails to start). Then, from the project root:
 
 ```bash
 cp .env.example .env
@@ -36,9 +36,11 @@ The `enricher` needs a GitHub personal access token in `.env` as `GITHUB_TOKEN=.
 — without it, it falls back to unauthenticated requests (60/hour) and mostly hits
 rate limits.
 
-`docker-compose.override.yml` is loaded automatically and mounts `./app`,
-`./ingestion`, and `./dashboard.py` into the containers, so host edits trigger
-reloads inside.
+`docker-compose.override.yml` is loaded automatically and mounts source files into
+the `api`, `ingestor`, and `dashboard` containers. The API and dashboard reload on
+save; the ingestor picks up edits on its next poll. The `enricher` and `migrate`
+services have no mounts, so rebuild after changing their code
+(`docker compose up -d --build`).
 
 Common commands:
 
@@ -98,7 +100,7 @@ GITHUB_TOKEN=ghp_your_personal_access_token   # for the enricher
   60 req/hour per IP when unauthenticated. Set `GITHUB_TOKEN` and wait
   for the next poll (5 min).
 - **Port 5433 already in use** (Docker) — a host Postgres is running. Stop it or
-  change the host-side mapping in `docker-compose.yml` (`"5434:5432"`).
+  change the host-side mapping in `docker-compose.override.yml` (`"5434:5432"`).
 - **`migrate` exits 1 with `relation "events" already exists`** — the volume
   predates Alembic. Stamp the baseline, then re-run:
   ```bash
@@ -130,9 +132,12 @@ TEST_DATABASE_URL=postgresql://postgres:<password>@localhost:5433/github_events_
 ### Adding a schema change
 
 1. Edit [app/models.py](../app/models.py).
-2. `docker compose run --rm migrate alembic revision -m "describe change" --autogenerate`
+2. With the compose database running and up to date, generate the migration on the
+   host, using the [native setup](#option-b-native-python)'s venv and `.env`:
+   `alembic revision -m "describe change" --autogenerate`. (Don't run this in the
+   `migrate` container: `migrations/` isn't mounted, so the file would be lost.)
 3. Review the generated file in [migrations/versions/](../migrations/versions/).
-4. `docker compose up -d` — the `migrate` service applies it before anything starts.
+4. `docker compose up -d --build` — the `migrate` service applies it before anything starts.
 
 ## Deploying to Railway
 
@@ -200,8 +205,9 @@ The dashboard reads from the same Postgres, so you don't deploy it:
 2. `DATABASE_URL="<public-postgres-url>" streamlit run dashboard.py`
 3. Open <http://localhost:8501>.
 
-`@st.cache_data(ttl=30)` means each render only hits the DB if cached results are
-older than 30 seconds, so read load on production stays trivial.
+Results are cached for 30 seconds (`@st.cache_data(ttl=30)`), but the first render
+after that reloads the whole `events` table over the public proxy. Close the
+dashboard when you're not using it.
 
 ### Cost expectations
 
