@@ -1,11 +1,13 @@
 import os
 import requests
 from app.db import SessionLocal
-from app.crud import repos_needing_enrichment, upsert_repo
+from app.crud import mark_repo_unavailable, repos_needing_enrichment, upsert_repo
 
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 HEADERS = {"Authorization": f"Bearer {GITHUB_TOKEN}"} if GITHUB_TOKEN else {}
 REQUEST_TIMEOUT = (5, 30)  # (connect, read) seconds
+# Deleted, private, or legally blocked: retrying on the next pass won't help.
+UNAVAILABLE_STATUSES = frozenset({404, 410, 451})
 
 
 def _is_rate_limited(response) -> bool:
@@ -33,6 +35,9 @@ def enrich_batch():
                     reset = r.headers.get("X-RateLimit-Reset", "?")
                     print(f"Rate limited; stopping batch (resets at {reset})")
                     break
+                elif r.status_code in UNAVAILABLE_STATUSES:
+                    print(f"Unavailable {name}: HTTP {r.status_code}")
+                    mark_repo_unavailable(db, name)
                 else:
                     print(f"Skipping {name}: HTTP {r.status_code}")
             except Exception as e:

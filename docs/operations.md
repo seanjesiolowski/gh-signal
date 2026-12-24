@@ -106,7 +106,8 @@ GITHUB_TOKEN=ghp_your_personal_access_token   # for the enricher
   ```
 - **Enricher logs `HTTP 401`** — `GITHUB_TOKEN` missing or invalid.
 - **Enricher logs `HTTP 404` on some repos** — expected; the repo was deleted or
-  made private after the event was recorded. The enricher skips and moves on.
+  made private after the event was recorded. The enricher records
+  the attempt and won't retry until the repo is due for a refresh (ADR-0003).
 
 ### Adding a schema change
 
