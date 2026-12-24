@@ -36,7 +36,7 @@ services:
 
   ingestor:
     build: .
-    command: sh -c "while true; do python -m ingestion.fetch_events; sleep 60; done"
+    command: sh -c "while true; do python -m ingestion.fetch_events; sleep 300; done"
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/github_events
       GITHUB_TOKEN: ${GITHUB_TOKEN}
@@ -46,7 +46,7 @@ services:
 
   enricher:
     build: .
-    command: sh -c "while true; do python -m ingestion.enrich_repos; sleep 60; done"
+    command: sh -c "while true; do python -m ingestion.enrich_repos; sleep 300; done"
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/github_events
       GITHUB_TOKEN: ${GITHUB_TOKEN}

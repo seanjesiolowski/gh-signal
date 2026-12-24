@@ -6,6 +6,10 @@ from app.crud import mark_repo_unavailable, repos_needing_enrichment, upsert_rep
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 HEADERS = {"Authorization": f"Bearer {GITHUB_TOKEN}"} if GITHUB_TOKEN else {}
 REQUEST_TIMEOUT = (5, 30)  # (connect, read) seconds
+# Nearly every event is from a different repo, so polling 100 events every 5 min
+# yields up to ~200 new repos per 10-min pass. 250 covers that with some headroom
+# to work off a backlog, at 1,500 requests/hour (token budget: 5,000/hour).
+BATCH_SIZE = 250
 # Deleted, private, or legally blocked: retrying on the next pass won't help.
 UNAVAILABLE_STATUSES = frozenset({404, 410, 451})
 
@@ -21,7 +25,7 @@ def _is_rate_limited(response) -> bool:
 def enrich_batch():
     db = SessionLocal()
     try:
-        names = repos_needing_enrichment(db, limit=20)
+        names = repos_needing_enrichment(db, limit=BATCH_SIZE)
         for name in names:
             try:
                 r = requests.get(

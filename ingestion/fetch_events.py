@@ -6,6 +6,7 @@ from app.crud import create_event, prune_old_events
 RETENTION_DAYS = 7
 
 GITHUB_EVENTS_URL = "https://api.github.com/events"
+EVENTS_PER_PAGE = 100  # GitHub's maximum; the default is 30
 REQUEST_TIMEOUT = (5, 30)  # (connect, read) seconds
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 HEADERS = {"Authorization": f"Bearer {GITHUB_TOKEN}"} if GITHUB_TOKEN else {}
@@ -27,7 +28,12 @@ BUILDING_EVENT_TYPES = frozenset({
 def fetch_and_store():
     db = SessionLocal()
     try:
-        response = requests.get(GITHUB_EVENTS_URL, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        response = requests.get(
+            GITHUB_EVENTS_URL,
+            params={"per_page": EVENTS_PER_PAGE},
+            headers=HEADERS,
+            timeout=REQUEST_TIMEOUT,
+        )
         response.raise_for_status()
         events = response.json()
 

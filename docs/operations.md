@@ -25,8 +25,8 @@ This brings up:
 | `postgres`  | `localhost:5433`             | Data persisted in the `postgres_data` named volume |
 | `migrate`   | —                            | One-shot: runs `alembic upgrade head`, then exits  |
 | `api`       | <http://localhost:8000>      | FastAPI, with `--reload` enabled in dev            |
-| `ingestor`  | —                            | Polls GitHub Events every 60s                      |
-| `enricher`  | —                            | Calls GitHub repo API to fill in language/topics   |
+| `ingestor`  | —                            | Polls GitHub Events every 5 min                    |
+| `enricher`  | —                            | Fills in language/topics; 5 min between passes     |
 | `dashboard` | <http://localhost:8501>      | Streamlit, auto-reloads on save                    |
 
 Schema is managed by Alembic ([migrations/](../migrations/)). The `migrate`
@@ -95,7 +95,8 @@ GITHUB_TOKEN=ghp_your_personal_access_token   # for the enricher
 - **`ModuleNotFoundError: app`** — invoke `python -m ingestion.fetch_events` from
   the repo root.
 - **No rows appearing** — GitHub's public events endpoint is rate-limited to
-  60 req/hour per IP when unauthenticated. Set `GITHUB_TOKEN` and wait a minute.
+  60 req/hour per IP when unauthenticated. Set `GITHUB_TOKEN` and wait
+  for the next poll (5 min).
 - **Port 5433 already in use** (Docker) — a host Postgres is running. Stop it or
   change the host-side mapping in `docker-compose.yml` (`"5434:5432"`).
 - **`migrate` exits 1 with `relation "events" already exists`** — the volume
@@ -191,12 +192,13 @@ older than 30 seconds, so read load on production stays trivial.
 |------------|------------|------------|--------------------------------|
 | `api`      | always-on  | ~120 MB    | FastAPI + SQLAlchemy idle      |
 | `ingestor` | cron 5m    | ~80 MB×s   | ~5–10s of execution per 5m     |
-| `enricher` | cron 10m   | ~80 MB×s   | ~10–15s per run                |
+| `enricher` | cron 10m   | ~80 MB×s   | ~2–3 min per run (up to 250)   |
 | Postgres   | always-on  | ~150 MB    | Managed                        |
 
-Expect $3–5/month, inside the included usage. If you run over, move the ingestor
-to `*/2 * * * *` — `/events` only delivers ~300 events per call regardless, so
-polling more often mostly buys freshness, not coverage.
+Expect $3–5/month, inside the included usage. Each poll
+stores up to 100 events, nearly all from different repos. If you poll more often,
+raise the enricher's `BATCH_SIZE` or cron frequency to match, and keep total
+requests under the token's 5,000/hour.
 
 ### Intentionally not here
 
@@ -206,5 +208,5 @@ polling more often mostly buys freshness, not coverage.
   Add a token check in `app/main.py` or front it with Cloudflare Access if needed.
 
 Local development still works: `docker-compose.yml` wraps the one-shot scripts in a
-`while true; do ...; sleep 60; done` loop, so `docker compose up --build` behaves
+`while true; do ...; sleep 300; done` loop, so `docker compose up --build` behaves
 as before. The Procfile/cron split is Railway-specific.

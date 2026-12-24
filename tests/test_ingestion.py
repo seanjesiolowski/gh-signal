@@ -51,7 +51,12 @@ def test_fetch_and_store_calls_github_events_url(db_session, db_sessionmaker, mo
 
     fe.fetch_and_store()
 
-    mock_get.assert_called_once_with(fe.GITHUB_EVENTS_URL, headers=fe.HEADERS, timeout=fe.REQUEST_TIMEOUT)
+    mock_get.assert_called_once_with(
+        fe.GITHUB_EVENTS_URL,
+        params={"per_page": 100},
+        headers=fe.HEADERS,
+        timeout=fe.REQUEST_TIMEOUT,
+    )
 
 
 def test_fetch_and_store_drops_non_building_event_types(db_session, db_sessionmaker, make_event, monkeypatch):
@@ -134,7 +139,7 @@ def test_enrich_batch_skips_non_200_responses(db_session, db_sessionmaker, make_
 
 def test_enrich_batch_dead_repos_do_not_starve_live_ones(db_session, db_sessionmaker, make_event, monkeypatch):
     monkeypatch.setattr(er, "SessionLocal", db_sessionmaker)
-    for i in range(20):  # a full batch of deleted repos, sorted first
+    for i in range(er.BATCH_SIZE):  # a full batch of deleted repos, sorted first
         create_event(db_session, make_event(id=f"d{i}", repo=f"a/dead{i}"))
     create_event(db_session, make_event(id="live", repo="b/live"))
 
