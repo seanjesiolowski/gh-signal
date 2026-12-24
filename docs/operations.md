@@ -110,6 +110,23 @@ GITHUB_TOKEN=ghp_your_personal_access_token   # for the enricher
   made private after the event was recorded. The enricher records
   the attempt and won't retry until the repo is due for a refresh (ADR-0003).
 
+### Running the tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest    # in-memory SQLite; skips the PostgreSQL-only tests
+```
+
+CI runs everything on PostgreSQL, with the schema built by the migrations. To do
+the same against the compose database (use a separate database: tests delete all
+rows, and the name must contain `test`):
+
+```bash
+docker compose up -d postgres
+docker compose exec postgres createdb -U postgres github_events_test
+TEST_DATABASE_URL=postgresql://postgres:<password>@localhost:5433/github_events_test pytest
+```
+
 ### Adding a schema change
 
 1. Edit [app/models.py](../app/models.py).

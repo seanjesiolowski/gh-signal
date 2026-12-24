@@ -43,7 +43,7 @@ def test_top_repos_respects_limit(client, db_session, make_event):
     assert len(response.json()) == 2
 
 
-@pytest.mark.skip(reason="requires PostgreSQL — json_array_elements_text not available in SQLite test env")
+@pytest.mark.postgres  # json_array_elements_text
 def test_topics_trending_aggregates_by_topic(client, db_session, make_event):
     upsert_repo(db_session, "org/web", {"language": "Python", "topics": ["web", "api"]})
     upsert_repo(db_session, "org/ml", {"language": "Python", "topics": ["ml", "web"]})

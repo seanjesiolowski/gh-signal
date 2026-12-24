@@ -24,6 +24,20 @@ def test_fetch_and_store_writes_events(db_session, db_sessionmaker, make_event, 
     assert [(r.id, r.repo) for r in rows] == [("1", "org/a"), ("2", "org/b")]
 
 
+@pytest.mark.postgres  # SQLite's DateTime rejects strings
+def test_fetch_and_store_parses_github_timestamps(db_session, db_sessionmaker, make_event, monkeypatch):
+    monkeypatch.setattr(fe, "SessionLocal", db_sessionmaker)
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    fake_response = MagicMock()
+    fake_response.json.return_value = [make_event(created_at=now.strftime("%Y-%m-%dT%H:%M:%SZ"))]
+    monkeypatch.setattr(fe.requests, "get", lambda *a, **kw: fake_response)
+
+    fe.fetch_and_store()
+
+    assert db_session.query(Event).one().created_at == now.replace(tzinfo=None)
+
+
 def test_fetch_and_store_continues_after_bad_event(db_session, db_sessionmaker, make_event, monkeypatch):
     monkeypatch.setattr(fe, "SessionLocal", db_sessionmaker)
 
