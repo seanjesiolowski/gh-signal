@@ -1,10 +1,11 @@
-import os
 from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 
+# app.db loads .env, requires DATABASE_URL, and normalizes postgres:// URLs.
+from app.db import DATABASE_URL
 from app.models import Base
 
 config = context.config
@@ -12,17 +13,15 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = os.getenv("DATABASE_URL")
-if not database_url:
-    raise RuntimeError("DATABASE_URL must be set to run migrations")
-config.set_main_option("sqlalchemy.url", database_url)
+# ConfigParser treats % as interpolation, so escape URL-encoded characters.
+config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=database_url,
+        url=DATABASE_URL,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},

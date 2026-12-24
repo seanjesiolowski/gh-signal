@@ -106,3 +106,16 @@ def upsert_repo(db: Session, name: str, data: dict[str, Any]) -> None:
     )
     db.merge(repo)
     db.commit()
+
+
+def mark_repo_unavailable(db: Session, name: str) -> None:
+    # Record the attempt so a deleted/private repo counts as fresh (ADR-0003)
+    # instead of being re-selected every pass and starving the batch.
+    # Metadata from an earlier successful fetch is kept.
+    repo = db.get(Repo, name)
+    if repo is None:
+        # topics must be a list: a JSON null breaks json_array_elements_text.
+        repo = Repo(name=name, topics=[])
+        db.add(repo)
+    repo.fetched_at = datetime.now(timezone.utc)
+    db.commit()

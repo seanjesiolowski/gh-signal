@@ -51,7 +51,12 @@ def test_fetch_and_store_calls_github_events_url(db_session, db_sessionmaker, mo
 
     fe.fetch_and_store()
 
-    mock_get.assert_called_once_with(fe.GITHUB_EVENTS_URL, headers=fe.HEADERS, timeout=fe.REQUEST_TIMEOUT)
+    mock_get.assert_called_once_with(
+        fe.GITHUB_EVENTS_URL,
+        params={"per_page": 100},
+        headers=fe.HEADERS,
+        timeout=fe.REQUEST_TIMEOUT,
+    )
 
 
 def test_fetch_and_store_drops_non_building_event_types(db_session, db_sessionmaker, make_event, monkeypatch):
@@ -121,15 +126,55 @@ def test_enrich_batch_writes_repo_on_success(db_session, db_sessionmaker, make_e
 
 def test_enrich_batch_skips_non_200_responses(db_session, db_sessionmaker, make_event, monkeypatch):
     monkeypatch.setattr(er, "SessionLocal", db_sessionmaker)
-    create_event(db_session, make_event(id="1", repo="org/deleted"))
+    create_event(db_session, make_event(id="1", repo="org/flaky"))
 
     fake_response = MagicMock()
-    fake_response.status_code = 404
+    fake_response.status_code = 500
     monkeypatch.setattr(er.requests, "get", lambda *a, **kw: fake_response)
 
     er.enrich_batch()
 
     assert db_session.query(Repo).count() == 0
+
+
+def test_enrich_batch_dead_repos_do_not_starve_live_ones(db_session, db_sessionmaker, make_event, monkeypatch):
+    monkeypatch.setattr(er, "SessionLocal", db_sessionmaker)
+    for i in range(er.BATCH_SIZE):  # a full batch of deleted repos, sorted first
+        create_event(db_session, make_event(id=f"d{i}", repo=f"a/dead{i}"))
+    create_event(db_session, make_event(id="live", repo="b/live"))
+
+    def fake_get(url, **kw):
+        response = MagicMock()
+        response.status_code = 404 if "dead" in url else 200
+        response.json.return_value = {"language": "Go", "topics": []}
+        return response
+
+    monkeypatch.setattr(er.requests, "get", fake_get)
+
+    er.enrich_batch()
+    er.enrich_batch()
+
+    assert db_session.get(Repo, "b/live").language == "Go"
+    dead = db_session.get(Repo, "a/dead0")
+    assert dead.language is None
+    assert dead.topics == []
+
+
+def test_enrich_batch_keeps_metadata_when_repo_becomes_unavailable(db_session, db_sessionmaker, make_event, monkeypatch):
+    monkeypatch.setattr(er, "SessionLocal", db_sessionmaker)
+    create_event(db_session, make_event(id="1", repo="org/gone"))
+    stale = datetime.now(timezone.utc) - timedelta(days=10)
+    db_session.add(Repo(name="org/gone", language="Python", topics=["api"], fetched_at=stale))
+    db_session.commit()
+
+    monkeypatch.setattr(er.requests, "get", lambda *a, **kw: MagicMock(status_code=404))
+
+    er.enrich_batch()
+
+    db_session.expire_all()
+    repo = db_session.get(Repo, "org/gone")
+    assert (repo.language, repo.topics) == ("Python", ["api"])
+    assert repo.fetched_at > stale.replace(tzinfo=None)
 
 
 def test_enrich_batch_stops_on_rate_limit(db_session, db_sessionmaker, make_event, monkeypatch):
